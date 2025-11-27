@@ -1,0 +1,252 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma"
+  engineType = "binary"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model User {
+  id                     String                @id @default(cuid())
+  email                  String                @unique
+  phone                  String?               @unique
+  name                   String?
+  passwordHash           String?
+  googleId               String?               @unique
+  status                 UserStatus            @default(ACTIVE)
+  role                   UserRole              @default(BUYER)
+  emailVerified          DateTime?
+  phoneVerified          Boolean               @default(false)
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  listings               Listing[]
+  buyerRequests          BuyerRequest[]
+  otps                   Otp[]
+  sessions               Session[]
+  accounts               Account[]
+  transactionsAsBuyer    Transaction[]         @relation("BuyerTransactions")
+  transactionsAsSeller   Transaction[]         @relation("SellerTransactions")
+  buyerRequestResponses  BuyerRequestResponse[]
+}
+
+model Otp {
+  id        String   @id @default(cuid())
+  userId    String
+  code      String
+  type      OtpType
+  createdAt DateTime @default(now())
+  expiresAt DateTime
+  consumed  Boolean  @default(false)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Listing {
+  id               String             @id @default(cuid())
+  sellerId         String
+  freeFireId       String             @unique
+  title            String?
+  description      String?
+  price            Decimal
+  currency         String             @default("INR")
+  level            Int
+  rank             Rank
+  region           String
+  accountType      AccountType
+  skins            Json?
+  badges           Json?
+  elitePassHistory Json?
+  status           ListingStatus      @default(ACTIVE)
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  screenshots      ListingScreenshot[]
+  transactions     Transaction[]
+  responses        BuyerRequestResponse[] @relation("ListingResponses")
+  seller User @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+}
+
+model ListingScreenshot {
+  id        String   @id @default(cuid())
+  listingId String
+  url       String
+  createdAt DateTime @default(now())
+
+  listing Listing @relation(fields: [listingId], references: [id], onDelete: Cascade)
+}
+
+model BuyerRequest {
+  id             String                @id @default(cuid())
+  buyerId        String
+  desiredRank    Rank?
+  minLevel       Int?
+  maxPrice       Decimal?
+  minPrice       Decimal?
+  region         String?
+  accountType    AccountType?
+  requirements   String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+  responses      BuyerRequestResponse[]
+  transactions   Transaction[] @relation("BuyerRequestTransactions")
+
+  buyer User @relation(fields: [buyerId], references: [id], onDelete: Cascade)
+}
+
+model BuyerRequestResponse {
+  id        String   @id @default(cuid())
+  requestId String
+  sellerId  String
+  listingId String?
+  message   String?
+  createdAt DateTime @default(now())
+
+  request BuyerRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  seller  User         @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+  listing Listing?     @relation("ListingResponses", fields: [listingId], references: [id])
+}
+
+model Transaction {
+  id               String           @id @default(cuid())
+  buyerId          String
+  sellerId         String
+  listingId        String?
+  buyerRequestId   String?
+  amount           Decimal
+  paymentMethod    PaymentMethod
+  paymentReference String?
+  status           TransactionStatus @default(INITIATED)
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  escrow           Escrow?
+  receipt          PaymentReceipt?
+
+  buyer        User         @relation("BuyerTransactions", fields: [buyerId], references: [id])
+  seller       User         @relation("SellerTransactions", fields: [sellerId], references: [id])
+  listing      Listing?     @relation(fields: [listingId], references: [id])
+  buyerRequest BuyerRequest? @relation("BuyerRequestTransactions", fields: [buyerRequestId], references: [id])
+}
+
+model Escrow {
+  id            String        @id @default(cuid())
+  transactionId String        @unique
+  status        EscrowStatus  @default(PENDING_RELEASE)
+  releasedAt    DateTime?
+  notes         String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+}
+
+model PaymentReceipt {
+  id            String   @id @default(cuid())
+  transactionId String   @unique
+  fileUrl       String
+  createdAt     DateTime @default(now())
+
+  transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
+}
+
+model Account {
+  id                String @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @map("refresh_token")
+  access_token      String? @map("access_token")
+  expires_at        Int?    @map("expires_at")
+  token_type        String? @map("token_type")
+  scope             String?
+  id_token          String? @map("id_token")
+  session_state     String? @map("session_state")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  BANNED
+}
+
+enum UserRole {
+  BUYER
+  SELLER
+  ADMIN
+}
+
+enum OtpType {
+  EMAIL
+  PHONE
+}
+
+enum Rank {
+  BRONZE
+  SILVER
+  GOLD
+  PLATINUM
+  DIAMOND
+  CROWN
+  HEROIC
+}
+
+enum AccountType {
+  GUEST
+  FACEBOOK
+  GOOGLE
+}
+
+enum ListingStatus {
+  ACTIVE
+  SOLD
+  HIDDEN
+  UNDER_REVIEW
+}
+
+enum PaymentMethod {
+  UPI
+  PAYTM
+  PHONEPE
+  RAZORPAY
+}
+
+enum TransactionStatus {
+  INITIATED
+  PAYMENT_PENDING
+  ESCROW_HOLD
+  RELEASED
+  CANCELLED
+  DISPUTED
+}
+
+enum EscrowStatus {
+  PENDING_RELEASE
+  RELEASED_TO_SELLER
+  REFUNDED_TO_BUYER
+  DISPUTED
+}
